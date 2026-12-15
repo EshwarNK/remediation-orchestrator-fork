@@ -33,6 +33,12 @@ func SeedRegisteredPipeline(t testing.TB, ctx context.Context, pool *pgxpool.Poo
 	).Scan(&scriptID); err != nil {
 		t.Fatal(err)
 	}
+	if phases == nil {
+		phases = []pipeline.SpecPhase{
+			{Name: pipeline.PhaseSNST, ScopeLevel: pipeline.ScopeLevelDomain},
+			{Name: pipeline.PhaseMNST, ScopeLevel: pipeline.ScopeLevelDomain},
+		}
+	}
 	rawPhases := make([]any, 0, len(phases))
 	suites := map[string]any{}
 	for _, phase := range phases {
