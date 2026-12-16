@@ -170,6 +170,9 @@ navigation:
               - page: "archive"
                 slug: "archive"
                 path: ./pages/reference/starlark/modules/archive.mdx
+              - page: "breakfix"
+                slug: "breakfix"
+                path: ./pages/reference/starlark/modules/breakfix.mdx
               - page: "childworkflow"
                 slug: "childworkflow"
                 path: ./pages/reference/starlark/modules/childworkflow.mdx
@@ -672,6 +675,12 @@ navigation:
               - page: "slurm.BulkSetSlurmStateSummary"
                 slug: "slurm.bulksetslurmstatesummary"
                 path: ./pages/reference/starlark/types/slurm.bulksetslurmstatesummary.mdx
+              - page: "slurm.Fact"
+                slug: "slurm.fact"
+                path: ./pages/reference/starlark/types/slurm.fact.mdx
+              - page: "slurm.FactCatalog"
+                slug: "slurm.factcatalog"
+                path: ./pages/reference/starlark/types/slurm.factcatalog.mdx
               - page: "slurm.LocalWorkload"
                 slug: "slurm.localworkload"
                 path: ./pages/reference/starlark/types/slurm.localworkload.mdx

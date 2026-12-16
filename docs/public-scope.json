@@ -36,6 +36,7 @@
     "modules": {
         "agent": "agent",
         "archive": "archive",
+        "breakfix": "breakfix",
         "childworkflow": "childworkflows",
         "command": "command",
         "cycletracker": "cycletracker",
@@ -75,6 +76,7 @@
         "archive",
         "bcm",
         "bcm_<name> (named family)",
+        "breakfix",
         "builtins",
         "causalgraph",
         "childworkflow",
