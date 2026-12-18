@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from http import HTTPStatus
 from pathlib import Path
 
 # Import only from the trusted checkout, independent of the selected source.
@@ -164,6 +165,58 @@ def verify(bundle, scratch, sha, version, yq, expected_charts, expected_entrypoi
     return layout.root, statement, digest
 
 
+def registry_failure(error):
+    """Return only fixed labels. ORAS errors can contain private URLs and headers."""
+    if isinstance(error, PermissionError):
+        return "local permission denied"
+    if isinstance(error, FileNotFoundError):
+        return "local file or executable missing"
+    if isinstance(error, OSError):
+        return "local OS error"
+    if not isinstance(error, attest.Refused):
+        return "registry operation failed"
+
+    message = str(error)
+    if message.startswith("nothing was published;"):
+        return "tag already holds a different digest"
+    if re.fullmatch(r"\S+ resolves to \S+ after the copy, not \S+", message) or re.fullmatch(
+        r"\S+ serves bytes that do not match its digest", message
+    ):
+        return "registry digest verification failed"
+
+    # Match ORAS's error fields, never keywords in a reference, URL or free-form detail.
+    prefix = re.match(r"oras (?:resolve|cp to|manifest fetch) \S+ failed: ", message)
+    if not prefix:
+        return "registry operation failed"
+    detail = message[prefix.end() :]
+    response = re.match(r'Error (?:response from registry|from destination registry for "[^"]+"): ', detail)
+    if response:
+        body = detail[response.end() :]
+        status = re.match(r'[A-Z]+ "[^"]+": response status code ([45][0-9]{2}):', body)
+        if status:
+            try:
+                code = HTTPStatus(int(status[1]))
+            except ValueError:
+                return "registry operation failed"
+            return f"HTTP {code.value} {code.phrase}"
+
+        # ORAS can report an OCI error without exposing the HTTP response status.
+        code_name = body.partition(":")[0].upper().replace(" ", "_")
+        if code_name in (
+            "UNAUTHORIZED",
+            "DENIED",
+            "FORBIDDEN",
+            "INSUFFICIENT_SCOPE",
+            "MANIFEST_INVALID",
+            "MANIFEST_UNKNOWN",
+            "TOOMANYREQUESTS",
+        ):
+            return f"registry reported {code_name}"
+    elif detail.startswith("Error: ") and detail.endswith((": context deadline exceeded", ": i/o timeout")):
+        return "registry request timed out"
+    return "registry operation failed"
+
+
 def run(args):
     key = os.environ.pop("NGC_API_KEY", "")
     registry = os.environ.pop("NVCR_REGISTRY", "")
@@ -207,19 +260,22 @@ def run(args):
         auth = base64.b64encode(("$oauthtoken:" + key).encode()).decode()
         config.touch(mode=0o600)
         config.write_text(json.dumps({"auths": {"nvcr.io": {"auth": auth}}}))
-        try:
-            with contextlib.redirect_stdout(io.StringIO()):
-                client = publish.Oras(args.oras, False, str(config))
-                # Resolve every destination before the first copy. A conflict in
-                # either independently deployed component blocks this release.
-                for layout, _, destinations, _ in verified:
-                    publish.preflight(client, layout, destinations, False)
-                for layout, _, destinations, _ in verified:
-                    publish.copy_all(client, layout, destinations)
-        except (attest.Refused, OSError, ValueError):
-            raise SystemExit(
-                "Publication failed. Check access, tag conflicts and partial copies before retrying."
-            ) from None
+        client = publish.Oras(args.oras, False, str(config))
+        # Check every destination before copying any component. Only report
+        # package names validated against the allowlists above.
+        with contextlib.redirect_stdout(io.StringIO()):
+            for phase in ("preflight", "copy and verify"):
+                for layout, _, destinations, name in verified:
+                    for item in destinations:
+                        try:
+                            if phase == "preflight":
+                                publish.preflight(client, layout, [item], False)
+                            else:
+                                publish.copy_all(client, layout, [item])
+                        except (attest.Refused, OSError, ValueError) as error:
+                            artifact = item.name or name + " image"
+                            reason = registry_failure(error)
+                            raise SystemExit(f"Publication failed during {phase} for {artifact}: {reason}.") from None
         print(f"Source {args.sha} version {args.version}")
         for _, root, destinations, name in verified:
             print(name, "bundle", root)
